@@ -58,6 +58,34 @@ def validate_release_order(version, releases):
                 raise ValueError('Refusing to publish an older build over a newer release')
 
 
+def pending_build_run(runs_payload, releases, current_sha):
+    """Return the run ID of the newest successful main build for current_sha
+    that has no public numbered release yet, else None.
+
+    A workflow_dispatch build started by GITHUB_TOKEN (the daily updater) does
+    not emit workflow_run events, so release.yml never sees it. This only
+    selects a candidate; prepare_verified_artifacts re-validates everything.
+    """
+    if not isinstance(current_sha, str) or not re.fullmatch('[0-9a-f]{40}', current_sha):
+        raise ValueError('Invalid main commit')
+    if not isinstance(runs_payload, dict) or not isinstance(runs_payload.get('workflow_runs'), list):
+        raise ValueError('Missing build run list')
+    published = {r.get('target_commitish') for r in releases
+                 if isinstance(r, dict) and r.get('draft') is False
+                 and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+', r.get('tag_name', ''))}
+    if current_sha in published:
+        return None
+    candidates = []
+    for run in runs_payload['workflow_runs']:
+        try:
+            validate_build_receipt(run, str(run.get('id')))
+        except ValueError:
+            continue
+        if run['head_sha'] == current_sha:
+            candidates.append(run['id'])
+    return str(max(candidates)) if candidates else None
+
+
 def read_api(endpoint):
     return json.loads(subprocess.check_output(['gh', 'api', endpoint]))
 
@@ -89,9 +117,28 @@ def prepare_verified_artifacts(run):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--run', required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--run')
+    group.add_argument('--find-pending', action='store_true',
+                       help='Print the unpublished verified build run for main HEAD, or nothing')
     args = parser.parse_args()
-    # Validate before putting an identifier into an API path, not only after lookup.
-    if not re.fullmatch(r'[1-9][0-9]*', args.run):
-        parser.error('Exact numeric run ID required')
-    prepare_verified_artifacts(args.run)
+    if args.find_pending:
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+        runs = read_api(f'repos/{REPO}/actions/workflows/build.yml/runs'
+                        f'?head_sha={sha}&branch=main&event=workflow_dispatch&status=success&per_page=100')
+        releases = []
+        for page in range(1, 11):
+            batch = read_api(f'repos/{REPO}/releases?per_page=100&page={page}')
+            if not isinstance(batch, list):
+                raise ValueError('Invalid release list')
+            releases.extend(batch)
+            if len(batch) < 100:
+                break
+        else:
+            raise ValueError('Release pagination limit exceeded')
+        print(pending_build_run(runs, releases, sha) or '')
+    else:
+        # Validate before putting an identifier into an API path, not only after lookup.
+        if not re.fullmatch(r'[1-9][0-9]*', args.run):
+            parser.error('Exact numeric run ID required')
+        prepare_verified_artifacts(args.run)
