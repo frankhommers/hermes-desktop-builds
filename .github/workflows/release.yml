@@ -9,6 +9,12 @@ on:
   workflow_run:
     workflows: ['Build standalone desktops']
     types: [completed]
+  # Builds dispatched by the daily updater use GITHUB_TOKEN, which never emits
+  # workflow_run, so those verified builds were silently left unpublished.
+  # This sweep publishes the newest verified main-HEAD build lacking a release.
+  # Native build takes ~25-70m after the 03:17 updater; tap sync runs 06:19.
+  schedule:
+    - cron: '47 5 * * *'
 permissions:
   actions: read
   contents: write
@@ -19,6 +25,7 @@ jobs:
   publish:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
@@ -30,12 +37,28 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
-      - name: Validate the native CI receipt and fetch its verified artifacts
+      - name: Select the build run to publish
+        id: select
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_RUN: ${{ inputs.build_run || github.event.workflow_run.id }}
+          EVENT: ${{ github.event_name }}
+          GIVEN_RUN: ${{ inputs.build_run || github.event.workflow_run.id }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            run="$(python3 scripts/ci_receipt.py --find-pending)"
+          else
+            run="$GIVEN_RUN"
+          fi
+          echo "Selected build run: ${run:-none}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Validate the native CI receipt and fetch its verified artifacts
+        if: steps.select.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ steps.select.outputs.run }}
         run: python3 scripts/ci_receipt.py --run "$BUILD_RUN"
       - name: Create draft, verify exact assets, then publish numbered Latest release
+        if: steps.select.outputs.run != ''
         shell: python
         env:
           GH_TOKEN: ${{ github.token }}

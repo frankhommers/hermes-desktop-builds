@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from ci_receipt import validate_build_receipt, validate_build_jobs, validate_release_order
+from ci_receipt import validate_build_receipt, validate_build_jobs, validate_release_order, pending_build_run
 
 REPO = 'frankhommers/hermes-desktop-builds'
 
@@ -76,6 +76,27 @@ class CIReceiptTests(unittest.TestCase):
         data['total_count'] += 1
         with self.assertRaises(ValueError):
             validate_build_jobs(data, 'a' * 40)
+
+
+    def test_pending_selects_only_unpublished_verified_main_build(self):
+        sha = 'a' * 40
+        run = lambda i, **kw: dict(receipt(), id=i, html_url=f'https://github.com/{REPO}/actions/runs/{i}', **kw)
+        runs = {'workflow_runs': [run(5), run(9), run(7)]}
+        self.assertEqual(pending_build_run(runs, [], sha), '9')
+        published = [{'tag_name': 'v0.23.5.1', 'draft': False, 'target_commitish': sha}]
+        self.assertIsNone(pending_build_run(runs, published, sha))
+        draft = [{'tag_name': 'v0.23.5.1', 'draft': True, 'target_commitish': sha}]
+        self.assertEqual(pending_build_run(runs, draft, sha), '9')
+        installer = [{'tag_name': 'mainstream-v1.0.2', 'draft': False, 'target_commitish': sha}]
+        self.assertEqual(pending_build_run(runs, installer, sha), '9')
+        for bad in ({'conclusion': 'failure'}, {'head_branch': 'feature'}, {'event': 'pull_request'},
+                    {'head_sha': 'b' * 40}, {'head_repository': {'full_name': 'fork/repo'}}):
+            with self.subTest(bad=bad):
+                self.assertIsNone(pending_build_run({'workflow_runs': [dict(run(3), **bad)]}, [], sha))
+        self.assertIsNone(pending_build_run({'workflow_runs': []}, [], sha))
+        for bad_sha in ('main', 'A' * 40, ''):
+            with self.subTest(sha=bad_sha), self.assertRaises(ValueError):
+                pending_build_run(runs, [], bad_sha)
 
 
 if __name__ == '__main__':
