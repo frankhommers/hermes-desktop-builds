@@ -21,7 +21,9 @@ try {
   const page=await app.firstWindow({timeout:90000});
   page.on('pageerror',err=>errors.push(String(err)));
   await page.getByRole('heading',{name:'Connect to existing Hermes',exact:true}).waitFor({timeout:90000});
-  await page.getByPlaceholder('https://gateway.example.com/hermes').waitFor();
+  // Classic and the v1.0 redesign word the same URL field differently; accept exactly those two.
+  const urlField=page.getByPlaceholder('https://gateway.example.com/hermes',{exact:true}).or(page.getByPlaceholder('https://hermes.example.com',{exact:true}));
+  await urlField.waitFor();
   assert.equal(await page.getByText('Install Hermes locally',{exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Back',exact:true}).count(),0);
   fs.writeFileSync(path.join(logs,'first-run.txt'),await page.locator('body').innerText());
@@ -60,7 +62,7 @@ try {
   await new Promise(resolve=>guard.listen(0,'127.0.0.1',resolve));
   const port=guard.address().port;
   await new Promise(resolve=>guard.close(resolve));
-  await page.getByPlaceholder('https://gateway.example.com/hermes').fill(`http://127.0.0.1:${port}`);
+  await urlField.fill(`http://127.0.0.1:${port}`);
   const test=page.getByRole('button',{name:'Test connection',exact:true});
   await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Test connection'&&!b.disabled));
   await test.click();
