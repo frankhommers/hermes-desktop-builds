@@ -3,11 +3,11 @@
   "patches": [
     {
       "file": "remote-client-ui.patch",
-      "sha256": "549c61e9d7f95b92c4d78c4049b786245a22ed433faa4624834e4a484622473d"
+      "sha256": "2076db6a0195b6d619914aae2ddbd9809a2b89cf007c371565fefa0a970fc141"
     },
     {
       "file": "homebrew-client-updater.patch",
-      "sha256": "cef213014258382c47c074016fed4661de809001ed15f3724e78232ef4e44235"
+      "sha256": "ffc45eaa6b57529f1c5fcef9666e39a478de69b593d96599a6c6eb25cb0c73e3"
     },
     {
       "file": "upstream-hud-fixture-host.patch",

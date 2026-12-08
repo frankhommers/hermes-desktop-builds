@@ -678,12 +678,12 @@ index 0000000000000000000000000000000000000000..169cdeb74737ec1349139e20c95b955e
 +  }
 +}
 diff --git a/apps/desktop/electron/main.ts b/apps/desktop/electron/main.ts
-index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b4169022023efac 100644
+index 7dff5103c200784457f619b8e54c382aa8c54c83..9022dcefb5525c3a9c8ac179871d224ee2faa229 100644
 --- a/apps/desktop/electron/main.ts
 +++ b/apps/desktop/electron/main.ts
-@@ -136,6 +136,15 @@ import { shouldAttemptCloudBootCascade } from './cloud-boot-cascade'
- import { discoverWithTeamFallback } from './cloud-discovery'
- import { createCloudSessionRecovery } from './cloud-session-recovery'
+@@ -127,6 +127,15 @@ import { isCloudLoginRequired, needsNewSignIn, withCloudSignInSentinel } from '.
+ import { shouldAttemptCloudBootCascade } from './cloud-boot-cascade'
+ import { routeCloudSignInToMainWindow } from './cloud-signin-window'
  import { installCommandScreenshot } from './command-screenshot'
 +import {
 +  CommunityHomebrewChecker,
@@ -696,8 +696,8 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
 +} from './community-homebrew-update'
  import { composerImageTimestamp } from './composer-image-name'
  import { writeComposerPaste } from './composer-paste'
- import { applyConnectionChange, teardownSshState } from './connection-apply'
-@@ -1792,7 +1801,9 @@ if (IS_WINDOWS) {
+ import { applyConnectionChange, cancelSshStateForward, teardownSshState } from './connection-apply'
+@@ -1784,7 +1793,9 @@ if (IS_WINDOWS) {
  // 0.0.0 placeholder on local builds (#124581).
  app.setAboutPanelOptions({
    applicationName: APP_NAME,
@@ -708,7 +708,7 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
    copyright: 'Copyright © 2026 Nous Research'
  })
  
-@@ -3439,6 +3450,12 @@ function resolvePackagedUpdateStrategy(): Promise<UpdaterStrategy | null> {
+@@ -3409,6 +3420,12 @@ function resolvePackagedUpdateStrategy(): Promise<UpdaterStrategy | null> {
  }
  
  async function createPackagedUpdateStrategy(): Promise<UpdaterStrategy | null> {
@@ -721,8 +721,8 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
    const mechanism = resolveUpdaterMechanism({
      platform: process.platform,
      updateMechanism: INSTALL_STAMP?.updateMechanism,
-@@ -3573,6 +3590,134 @@ function createNativePackagedStrategy(
-   return new ExternalStrategy(INSTALL_STAMP)
+@@ -3495,6 +3512,140 @@ async function createPackagedUpdateStrategy(): Promise<UpdaterStrategy | null> {
+   return buildNative()
  }
  
 +// Packaged community builds are managed by Frank's Homebrew tap, not by the
@@ -765,14 +765,14 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
 +    try {
 +      child = spawn(command, args, { cwd: os.homedir(), env, stdio: ['ignore', 'pipe', 'pipe'] })
 +    } catch (error) {
-+      resolve({ code: -1, output: error?.message || String(error) })
++      resolve({ code: -1, output: errorMessage(error) })
 +
 +      return
 +    }
 +
 +    child.stdout?.on('data', append)
 +    child.stderr?.on('data', append)
-+    child.on('error', error => resolve({ code: -1, output: error?.message || String(error) }))
++    child.on('error', error => resolve({ code: -1, output: errorMessage(error) }))
 +    child.on('close', code => resolve({ code: typeof code === 'number' ? code : -1, output }))
 +  })
 +}
@@ -817,6 +817,12 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
 +          return { ok: false, mechanism: 'external', error: 'No newer Hermes Desktop package is available in the Homebrew tap.' }
 +        }
 +
++        const targetVersion = status.targetVersion
++
++        if (!targetVersion) {
++          throw new Error('The Homebrew tap check did not name a target version.')
++        }
++
 +        await runHomebrewUpdate(brew, runCommunityHomebrewCommand, step => {
 +          emitUpdateProgress(
 +            step === 'update'
@@ -829,7 +835,7 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
 +        // sidecar at the running resources path proves Homebrew replaced it.
 +        const installedVersion = verifiedInstalledCommunityVersion(
 +          config.currentVersion,
-+          status.targetVersion,
++          targetVersion,
 +          readInstalledCommunityStamp(process.resourcesPath),
 +          { isPackaged: IS_PACKAGED, platform: process.platform }
 +        )
@@ -844,7 +850,7 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
 +
 +        return { ok: true, mechanism: 'external', handedOff: true, guiUpdated: true, targetSha: status.targetSha }
 +      } catch (error) {
-+        const message = error?.message || String(error)
++        const message = errorMessage(error)
 +        emitUpdateProgress({ stage: 'error', message, error: message, percent: null })
 +
 +        return { ok: false, mechanism: 'external', error: message }
@@ -853,10 +859,10 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
 +  }
 +}
 +
- /**
-  * The checkout updater strategy (windows-handoff / posix-handoff). The flow
-  * lives in updater/checkout.ts; this is the composition root that hands it
-@@ -16893,7 +17038,7 @@ function showAboutPanelFresh(): void {
+ async function resolveCheckoutUpdateStrategy(): Promise<CheckoutStrategy> {
+   const [{ createCheckoutStrategy }, { readSourceUpdate }] = await Promise.all([
+     import('./updater/checkout'), import('./updater/checkout-source')
+@@ -16408,7 +16559,7 @@ function showAboutPanelFresh(): void {
      const info: AppVersionInfo = appVersionInfo(INSTALL_STAMP, version, app.getVersion())
      // The product name already identifies canary and commit builds. Never pass
      // through empty/placeholder: the panel would render the bundle's 0.0.0 (#124581).
@@ -865,7 +871,7 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
      app.setAboutPanelOptions({
        applicationName: APP_NAME,
        applicationVersion: skew.outOfSync ? `${display} — app build out of date, update the desktop app` : display,
-@@ -16904,6 +17049,8 @@ function showAboutPanelFresh(): void {
+@@ -16419,6 +16570,8 @@ function showAboutPanelFresh(): void {
  }
  
  ipcMain.handle('hermes:version', async (_event, scope?: { connectionId?: string; profile?: string }) => {
@@ -874,7 +880,7 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
    const [skew, version, clientVersion] = await Promise.all([
      detectRendererSkew(),
      resolveHermesVersion(scope),
-@@ -16912,6 +17059,8 @@ ipcMain.handle('hermes:version', async (_event, scope?: { connectionId?: string;
+@@ -16427,6 +16580,8 @@ ipcMain.handle('hermes:version', async (_event, scope?: { connectionId?: string;
  
    return {
      ...appVersionInfo(INSTALL_STAMP, version, app.getVersion()),
@@ -884,7 +890,7 @@ index 38b1f736e187df4b3ca37fc97687f111cea114f1..be172a6be3094b9ba00c42a76b416902
      backendVersion: version,
      clientVersion,
 diff --git a/apps/desktop/scripts/write-build-stamp.mjs b/apps/desktop/scripts/write-build-stamp.mjs
-index 8339c7c441fcdafba160a9fdc8a28fc0bae37e39..d4a566bcaa8050c4c6cdbbf3d99fc658b6c00604 100644
+index 93e7ba4640e59138940f459e6ec6e0c2be4fb20b..6964ce79a13064ca7faa7944905257dbf7419d92 100644
 --- a/apps/desktop/scripts/write-build-stamp.mjs
 +++ b/apps/desktop/scripts/write-build-stamp.mjs
 @@ -80,6 +80,25 @@ export function fromFallback(branch = FALLBACK_BRANCH) {
@@ -913,7 +919,7 @@ index 8339c7c441fcdafba160a9fdc8a28fc0bae37e39..d4a566bcaa8050c4c6cdbbf3d99fc658
  /**
   * Resolve the install stamp without writing it.  Pure enough for unit tests:
   * inject env / execFn / repoRoot to simulate CI, local git, or no-git trees.
-@@ -269,7 +288,8 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
+@@ -276,7 +295,8 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
      updateMechanism: commitBuild ? 'external' : updateMechanism,
      tag: channelBuild?.receiverCandidate ? channelBuild.releaseTag : env.HERMES_PAYLOAD_TAG || null,
      ...(bundleEnv ? { bundleEnv } : {}),
@@ -924,7 +930,7 @@ index 8339c7c441fcdafba160a9fdc8a28fc0bae37e39..d4a566bcaa8050c4c6cdbbf3d99fc658
  }
  
 diff --git a/apps/desktop/scripts/write-build-stamp.test.mjs b/apps/desktop/scripts/write-build-stamp.test.mjs
-index 1206bfe0fc87f50b4ea008ecce24dcec7b0dda08..2a515b662cef883e79bef94e04e00b2529b4e294 100644
+index 84fd7fa98d8415d84e62d578e9330eb512cd5435..5dcafb91448beaa13eb24868e594fc69a33197a4 100644
 --- a/apps/desktop/scripts/write-build-stamp.test.mjs
 +++ b/apps/desktop/scripts/write-build-stamp.test.mjs
 @@ -8,6 +8,7 @@ import {
@@ -980,7 +986,7 @@ index 1206bfe0fc87f50b4ea008ecce24dcec7b0dda08..2a515b662cef883e79bef94e04e00b25
 +  assert.throws(() => buildStampPayload(baseStamp, { ...env, HERMES_DESKTOP_DISTRIBUTION: 'other' }, 'darwin'), /identity/)
 +})
 diff --git a/apps/desktop/src/lib/version-status.test.ts b/apps/desktop/src/lib/version-status.test.ts
-index 4da0ce73e67049099e4890989682b878a60f8027..288a9c9e64b07113b27fa2970ab3a3448800de08 100644
+index 28fd7b8df13797b20daea00c9bafcb443fd1363e..0f006f2bb15118c90b874d21ed5e9e3b57ff664c 100644
 --- a/apps/desktop/src/lib/version-status.test.ts
 +++ b/apps/desktop/src/lib/version-status.test.ts
 @@ -42,6 +42,10 @@ describe('resolveVersionStatus', () => {
@@ -995,15 +1001,15 @@ index 4da0ce73e67049099e4890989682b878a60f8027..288a9c9e64b07113b27fa2970ab3a344
      expect(client({ sha: 'abc1234' }).label).toBe('abc1234')
      expect(client({ sha: 'abc1234' }).unknown).toBe(false)
 diff --git a/apps/desktop/src/lib/version-status.ts b/apps/desktop/src/lib/version-status.ts
-index 40fb13b905197e89cc72fb6a10b40caf1142af78..c111930967b56f2427f413f37cf063097cf8b327 100644
+index e3ba5796db29f4509fd2af3c763f9e304d653972..c02166064ac52a72f3bf033967304e49a109a4e0 100644
 --- a/apps/desktop/src/lib/version-status.ts
 +++ b/apps/desktop/src/lib/version-status.ts
-@@ -136,7 +136,7 @@ export function resolveVersionStatus({
-   const base = !client
-     ? copy.backendLabel(named)
-     : remote
--      ? copy.clientLabel(named)
-+      ? copy.desktopVersion(named)
-       : (version && `v${version}`) || named
+@@ -130,7 +130,7 @@ function baseLabel(
+     return version ? copy.backendLabel(version) : (copy.backend ?? copy.backendLabel(named))
+   }
  
-   // Main channel: commits behind is the precise diff. Stable channel: a
+-  return remote ? copy.clientLabel(named) : (version && `v${version}`) || named
++  return remote ? copy.desktopVersion(named) : (version && `v${version}`) || named
+ }
+ 
+ function availableHint(
