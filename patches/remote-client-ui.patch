@@ -72,10 +72,10 @@ index 10de23cfa643698379751de5abbe00e4cb8c5fc8..41ba72b9648bb6f590007608b4fbed66
        continue
      }
 diff --git a/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx b/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
-index 5511788e17edd0fb2b6f060759df76e36dcaf75f..b79279da3b3fda8e3d5c3e455781b565f059df98 100644
+index c3e415bb178ecde9ee3ab13873228ea452985970..2642bd5372fe68e21d6bcdf829851cf47449d6a1 100644
 --- a/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
 +++ b/apps/desktop/src/app/chat/sidebar/profile-rail-fleet.test.tsx
-@@ -337,6 +337,39 @@ describe('ProfileRail overflow', () => {
+@@ -374,6 +374,39 @@ describe('ProfileRail local profile switch', () => {
  })
  
  describe('ProfileRail fleet mode', () => {
@@ -116,7 +116,7 @@ index 5511788e17edd0fb2b6f060759df76e36dcaf75f..b79279da3b3fda8e3d5c3e455781b565
      'keeps right-click launch routes exact without selecting a profile (condensed=%s)',
      async condensed => {
 diff --git a/apps/desktop/src/components/desktop-install-overlay.test.tsx b/apps/desktop/src/components/desktop-install-overlay.test.tsx
-index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef69e9d0fa0 100644
+index 0b56c14a7b9d03797b32afc441f7c71bbe6ae6cf..3c785946349c831bd74896b8ae6e73e07d98669c 100644
 --- a/apps/desktop/src/components/desktop-install-overlay.test.tsx
 +++ b/apps/desktop/src/components/desktop-install-overlay.test.tsx
 @@ -33,6 +33,7 @@ function installDesktopMock(state: DesktopBootstrapState) {
@@ -161,7 +161,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
  beforeEach(() => {
    vi.restoreAllMocks()
  })
-@@ -92,171 +66,54 @@ afterEach(() => {
+@@ -92,154 +66,54 @@ afterEach(() => {
  })
  
  describe('DesktopInstallOverlay first-run setup', () => {
@@ -240,13 +240,16 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
 -
 -    const install = (await screen.findByText('Install Hermes locally')).closest('button') as HTMLButtonElement
 -    fireEvent.click(install)
--
++    expect(desktop.continueBootstrapLocal).not.toHaveBeenCalled()
+ 
 -    expect(
 -      await screen.findByText('Local installation could not start. Restart Hermes Desktop and try again.')
 -    ).toBeTruthy()
 -    expect(install.disabled).toBe(false)
--  })
--
++    act(() => desktop.emitBootstrapEvent({ type: 'dismissed' }))
++    expect(screen.queryByText('Gateway URL')).toBeNull()
+   })
+ 
 -  it('keeps the local-start error when the first snapshot commits under the click', async () => {
 -    const desktop = installDesktopMock(
 -      bootstrapState({
@@ -261,8 +264,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
 -
 -    desktop.continueBootstrapLocal = undefined as never
 -    render(<DesktopInstallOverlay />)
-+    expect(desktop.continueBootstrapLocal).not.toHaveBeenCalled()
- 
+-
 -    // Click the instant the choice paints, before React drains the passive
 -    // effect that reacts to the first snapshot. A loaded runner hits this
 -    // window by accident; observing the DOM directly hits it every time.
@@ -274,10 +276,8 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
 -    })
 -
 -    expect(screen.queryByText('Local installation could not start. Restart Hermes Desktop and try again.')).toBeTruthy()
-+    act(() => desktop.emitBootstrapEvent({ type: 'dismissed' }))
-+    expect(screen.queryByText('Gateway URL')).toBeNull()
-   })
- 
+-  })
+-
 -  it('clears a stale local-start error when a repair presents a different root', async () => {
 -    const desktop = installDesktopMock(
 -      bootstrapState({
@@ -320,22 +320,6 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
 -    expect(screen.queryByText('Local installation could not start. Restart Hermes Desktop and try again.')).toBeNull()
 -  })
 -
--  it('opens the remote connection form from the first-run choice', async () => {
--    installDesktopMock(
--      bootstrapState({
--        setupChoice: { platform: 'linux', activeRoot: '/home/me/.hermes/hermes-agent', local: 'none', bundled: false }
--      })
--    )
--
--    render(<DesktopInstallOverlay />)
--
--    fireEvent.click(await screen.findByText('Connect to existing Hermes'))
--
--    expect(await screen.findByText('Gateway URL')).toBeTruthy()
--    expect(screen.getByText('Test connection')).toBeTruthy()
--    expect(screen.getByText('Apply and reconnect')).toBeTruthy()
--  })
--
 -  it('returns from the remote connection form to the first-run choice', async () => {
 -    installDesktopMock(
 -      bootstrapState({
@@ -346,6 +330,11 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
 -    render(<DesktopInstallOverlay />)
 -
 -    fireEvent.click(await screen.findByText('Connect to existing Hermes'))
+-
+-    fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
+-
+-    expect(await screen.findByText('Set up Hermes Desktop')).toBeTruthy()
+-    expect(screen.getByText('Install Hermes locally')).toBeTruthy()
 +      desktop.emitBootstrapEvent({ type: 'unsupported-platform', platform: 'linux', activeRoot: '/test',
 +        installCommand: 'DO NOT RUN', docsUrl: 'https://example.invalid' })
 +      desktop.emitBootstrapEvent({ type: 'failed', error: 'local permission denied' })
@@ -354,12 +343,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
 +    expect(screen.getByRole('button', { name: 'Copy output' })).toBeTruthy()
 +    expect(screen.queryByRole('button', { name: 'Reload and retry' })).toBeNull()
 +    fireEvent.click(screen.getByRole('button', { name: 'Connect existing' }))
-     expect(await screen.findByText('Gateway URL')).toBeTruthy()
--
--    fireEvent.click(screen.getByText('Back'))
--
--    expect(await screen.findByText('Set up Hermes Desktop')).toBeTruthy()
--    expect(screen.getByText('Install Hermes locally')).toBeTruthy()
++    expect(await screen.findByText('Gateway URL')).toBeTruthy()
 +    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
 +    expect(await screen.findByText('local permission denied')).toBeTruthy()
 +    expect(desktop.resetBootstrap).not.toHaveBeenCalled()
@@ -367,7 +351,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
    })
  
    it('requires a successful token connection test before applying remote config', async () => {
-@@ -287,7 +144,6 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -270,7 +144,6 @@ describe('DesktopInstallOverlay first-run setup', () => {
  
      render(<DesktopInstallOverlay />)
  
@@ -375,7 +359,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
      fireEvent.change(await screen.findByPlaceholderText('https://gateway.example.com/hermes'), {
        target: { value: 'https://gateway.example.com/hermes' }
      })
-@@ -353,7 +209,6 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -336,7 +209,6 @@ describe('DesktopInstallOverlay first-run setup', () => {
  
      render(<DesktopInstallOverlay />)
  
@@ -383,7 +367,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
      fireEvent.change(await screen.findByPlaceholderText('https://gateway.example.com/hermes'), {
        target: { value: 'https://gateway.example.com/hermes' }
      })
-@@ -405,7 +260,6 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -387,7 +259,6 @@ describe('DesktopInstallOverlay first-run setup', () => {
  
      render(<DesktopInstallOverlay />)
  
@@ -391,7 +375,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
      fireEvent.change(await screen.findByPlaceholderText('https://gateway.example.com/hermes'), {
        target: { value: 'https://gateway.example.com/hermes' }
      })
-@@ -471,8 +325,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -453,8 +324,7 @@ describe('DesktopInstallOverlay first-run setup', () => {
        })
      )
      render(<DesktopInstallOverlay />)
@@ -401,7 +385,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
      fireEvent.change(url, { target: { value: 'https://a.example' } })
      fireEvent.click(await screen.findByRole('button', { name: /Sign in with/ }))
      await waitFor(() => expect(desktop.oauthLoginConnectionConfig).toHaveBeenCalledWith('https://a.example'))
-@@ -483,10 +336,9 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -465,10 +335,9 @@ describe('DesktopInstallOverlay first-run setup', () => {
      expect(desktop.testConnectionConfig).not.toHaveBeenCalled()
      expect(saveConnectionConfig).not.toHaveBeenCalled()
      expect(desktop.applyConnectionConfig).not.toHaveBeenCalled()
@@ -415,15 +399,14 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
    })
  
    it('offers remote connection from the unsupported packaged install screen', async () => {
-@@ -503,11 +355,11 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -485,9 +354,11 @@ describe('DesktopInstallOverlay first-run setup', () => {
  
      render(<DesktopInstallOverlay />)
  
 -    expect(await screen.findByText('Hermes needs a one-time install')).toBeTruthy()
 -
 -    fireEvent.click(screen.getByText('Connect existing'))
--
-     expect(await screen.findByText('Gateway URL')).toBeTruthy()
++    expect(await screen.findByText('Gateway URL')).toBeTruthy()
 +    expect(screen.queryByText('Hermes needs a one-time install')).toBeNull()
 +    expect(screen.queryByText('curl -fsSL https://example.invalid/install.sh | sh')).toBeNull()
 +    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull()
@@ -431,7 +414,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
  
      desktop.probeConnectionConfig.mockResolvedValue({
        authMode: 'token',
-@@ -577,18 +429,12 @@ describe('DesktopInstallOverlay first-run setup', () => {
+@@ -557,18 +428,12 @@ describe('DesktopInstallOverlay first-run setup', () => {
  })
  
  it.each([
@@ -455,7 +438,7 @@ index db67e72b6a28e7d837215eb36fbad95cfd82eef7..78971864ef815cad74483a47cdddbef6
      const state: DesktopBootstrapState = bootstrapState({
        setupChoice: { platform: 'win32', activeRoot: 'C:\\Hermes', local: local ?? 'none', bundled }
      })
-@@ -597,14 +443,13 @@ it.each([
+@@ -577,14 +442,13 @@ it.each([
        Reflect.deleteProperty(state.setupChoice, 'local')
      }
  

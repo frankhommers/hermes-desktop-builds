@@ -72,8 +72,10 @@ def main():
     (logs/'source-patch.json').write_text(json.dumps(source_patch,indent=2)+'\n')
     # Upstream's locked installer: frozen pnpm lockfile, reviewed allowBuilds only, then the
     # lock-pinned Electron runtime (scripts/build/electron-runtime.mjs). tests-js is required
-    # because the desktop typecheck (tsconfig.e2e.json) includes tests-js/scripts.
-    cmd('pnpm-install',[node,str(src/'scripts/build/node-deps.mjs'),'--source',str(src),'--workspace','apps/desktop','--workspace','tests-js'],src)
+    # because the desktop typecheck (tsconfig.e2e.json) includes tests-js/scripts, and
+    # apps/bootstrap-installer because v1.0's renderer typecheck covers wing.test.tsx, which
+    # imports the installer's Wing component. Only typechecked; nothing from it is packaged.
+    cmd('pnpm-install',[node,str(src/'scripts/build/node-deps.mjs'),'--source',str(src),'--workspace','apps/desktop','--workspace','tests-js','--workspace','apps/bootstrap-installer'],src)
     env['DESKTOP_SIGNING_TEST_SOURCE']=str(src)
     cmd('mac-signing-api-unit-tests',[node,'--test',str(ROOT/'tests/macos-signing-api.test.mjs')])
     env.pop('DESKTOP_SIGNING_TEST_SOURCE')
