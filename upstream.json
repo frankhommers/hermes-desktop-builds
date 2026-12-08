@@ -1,9 +1,9 @@
 {
   "repository": "NousResearch/hermes-agent",
-  "commit": "a6d60eda2aa6d0bf59189a79647ca8e35600a141",
-  "version": "0.23.6",
+  "commit": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d",
+  "version": "1.0.0",
   "revision": 1,
   "node": "26.12.1",
-  "releaseTag": "v0.23.6",
-  "releaseId": 465813274
+  "releaseTag": "v1.0.0",
+  "releaseId": 473443844
 }
